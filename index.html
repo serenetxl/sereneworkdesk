@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
+<title>Work Desk</title>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<style>
+  :root{
+    --paper:#F7F5F1;
+    --ink:#232323;
+    --ink-soft:#6B6862;
+    --line:#E4E0D8;
+    --accent:#2F6659;      /* deep teal - calm, "focused work" */
+    --accent-soft:#DCEBE6;
+    --amber:#C97A2B;       /* overdue / attention */
+    --amber-soft:#F6E6D3;
+    --white:#FFFFFF;
+    --radius:14px;
+    --gA:#2F6659; --gB:#4F8C7A; --gC:#B8A57A; --gD:#B0755C;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--paper); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    padding-bottom:76px;
+  }
+  h1,h2,h3{font-family:Georgia,'Iowan Old Style',serif; margin:0 0 4px 0; letter-spacing:-0.01em;}
+  header.topbar{
+    padding:22px 18px 14px; background:var(--paper); position:sticky; top:0; z-index:5;
+    border-bottom:1px solid var(--line);
+  }
+  header.topbar h1{font-size:22px;}
+  header.topbar .date{color:var(--ink-soft); font-size:13px; margin-top:2px;}
+  #sync-status{font-size:11px; color:var(--ink-soft); margin-top:6px;}
+  #sync-status.err{color:#B0402F;}
+  main{max-width:640px; margin:0 auto; padding:16px;}
+  .panel{display:none;}
+  .panel.active{display:block; animation:fade .18s ease;}
+  @keyframes fade{from{opacity:0; transform:translateY(4px);} to{opacity:1; transform:translateY(0);}}
+
+  .card{
+    background:var(--white); border:1px solid var(--line); border-radius:var(--radius);
+    padding:16px; margin-bottom:14px;
+  }
+  .card h2{font-size:15px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-soft); font-family:inherit;}
+  .card h2 .count{color:var(--ink); font-family:Georgia,serif; font-size:18px; margin-left:6px;}
+
+  /* Today - hero */
+  .hero{background:var(--accent); color:var(--white); border:none;}
+  .hero h2{color:var(--accent-soft);}
+  .hero-empty{opacity:.85; font-size:14px; padding:10px 0;}
+
+  .contact-row{
+    display:flex; align-items:center; gap:10px; padding:10px 0;
+    border-bottom:1px solid rgba(0,0,0,0.06);
+  }
+  .hero .contact-row{border-bottom:1px solid rgba(255,255,255,0.15);}
+  .contact-row:last-child{border-bottom:none;}
+  .grade-chip{
+    width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    font-weight:700; font-size:13px; color:#fff; flex-shrink:0;
+  }
+  .contact-info{flex:1; min-width:0;}
+  .contact-info .name{font-weight:600; font-size:15px;}
+  .contact-info .meta{font-size:12px; color:var(--ink-soft);}
+  .hero .contact-info .meta{color:var(--accent-soft);}
+  .overdue-tag{font-size:11px; background:var(--amber-soft); color:var(--amber); padding:2px 7px; border-radius:20px; font-weight:600;}
+  .hero .overdue-tag{background:rgba(255,255,255,0.2); color:#fff;}
+
+  button{font-family:inherit; cursor:pointer;}
+  .btn{
+    border:1px solid var(--line); background:var(--white); border-radius:9px;
+    padding:8px 12px; font-size:13px; font-weight:600; color:var(--ink);
+  }
+  .btn.primary{background:var(--accent); color:#fff; border-color:var(--accent);}
+  .btn.ghost{background:transparent; border-color:transparent; color:var(--accent); padding:8px 6px;}
+  .btn.small{padding:5px 9px; font-size:12px;}
+  .btn.on-hero{background:rgba(255,255,255,0.14); color:#fff; border-color:rgba(255,255,255,0.3);}
+  .btn.danger{color:#B0402F;}
+
+  .agenda-item{display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid rgba(0,0,0,0.06);}
+  .agenda-item:last-child{border-bottom:none;}
+  .agenda-item input[type=checkbox]{width:19px; height:19px; accent-color:var(--accent);}
+  .agenda-item span{flex:1; font-size:14.5px;}
+  .agenda-item.done span{color:var(--ink-soft); text-decoration:line-through;}
+  .add-row{display:flex; gap:8px; margin-top:10px;}
+  .add-row input, .add-row select{flex:1;}
+  input, select, textarea{
+    padding:9px 10px; border:1px solid var(--line); border-radius:9px; font-size:14px;
+    font-family:inherit; background:var(--white); color:var(--ink); width:100%;
+  }
+  label{font-size:12px; color:var(--ink-soft); display:block; margin-bottom:4px; margin-top:10px;}
+  .field-row{display:flex; gap:10px;}
+  .field-row > div{flex:1;}
+
+  .progress-track{background:var(--paper); border-radius:20px; height:9px; overflow:hidden; margin-top:6px;}
+  .progress-fill{background:var(--accent); height:100%; border-radius:20px;}
+  .weekly-item{margin-bottom:14px;}
+  .weekly-item .row{display:flex; justify-content:space-between; align-items:baseline; font-size:13.5px;}
+  .weekly-item .row .num{font-family:Georgia,serif; font-size:16px;}
+
+  .tabbar{
+    position:fixed; bottom:0; left:0; right:0; background:var(--white); border-top:1px solid var(--line);
+    display:flex; z-index:10; padding-bottom:env(safe-area-inset-bottom);
+  }
+  .tabbar button{
+    flex:1; background:none; border:none; padding:11px 4px 9px; font-size:11px; color:var(--ink-soft);
+    display:flex; flex-direction:column; align-items:center; gap:3px; font-weight:600;
+  }
+  .tabbar button .ic{font-size:19px;}
+  .tabbar button.active{color:var(--accent);}
+
+  .fab{
+    position:fixed; right:18px; bottom:88px; width:52px; height:52px; border-radius:50%;
+    background:var(--accent); color:#fff; border:none; font-size:26px; box-shadow:0 4px 14px rgba(47,102,89,0.35);
+    z-index:8;
+  }
+
+  .list-item{
+    background:var(--white); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:9px;
+  }
+  .list-item .top{display:flex; justify-content:space-between; align-items:center;}
+  .list-item .top strong{font-size:14.5px;}
+  .list-item .sub{font-size:12.5px; color:var(--ink-soft); margin-top:2px;}
+  .stage-pill{
+    font-size:11.5px; padding:3px 9px; border-radius:20px; background:var(--accent-soft); color:var(--accent); font-weight:600;
+    border:none;
+  }
+  .filter-row{display:flex; gap:6px; margin-bottom:12px; overflow-x:auto; padding-bottom:2px;}
+  .filter-chip{
+    border:1px solid var(--line); background:var(--white); border-radius:20px; padding:6px 12px; font-size:12.5px;
+    white-space:nowrap; color:var(--ink-soft); font-weight:600;
+  }
+  .filter-chip.active{background:var(--ink); color:#fff; border-color:var(--ink);}
+
+  .metric-grid{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+  .metric-box{background:var(--white); border:1px solid var(--line); border-radius:12px; padding:14px;}
+  .metric-box .num{font-family:Georgia,serif; font-size:26px;}
+  .metric-box .lbl{font-size:12px; color:var(--ink-soft); margin-top:2px;}
+
+  .modal-bg{
+    position:fixed; inset:0; background:rgba(20,18,15,0.4); display:none; align-items:flex-end; z-index:20;
+  }
+  .modal-bg.open{display:flex;}
+  .modal{
+    background:var(--paper); width:100%; max-height:88vh; overflow-y:auto; border-radius:20px 20px 0 0;
+    padding:20px 18px 28px; animation:slideup .2s ease;
+  }
+  @keyframes slideup{from{transform:translateY(24px); opacity:.6;} to{transform:translateY(0); opacity:1;}}
+  .modal h3{font-size:17px; margin-bottom:14px;}
+  .modal-actions{display:flex; gap:10px; margin-top:18px;}
+  .modal-actions .btn{flex:1;}
+  .empty-note{color:var(--ink-soft); font-size:13.5px; padding:8px 0;}
+  .tag{display:inline-block; background:var(--accent-soft); color:var(--accent); font-size:11px; padding:2px 8px; border-radius:12px; marger-right:4px;}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <h1 id="greeting">Work Desk</h1>
+  <div class="date" id="today-date"></div>
+  <div id="sync-status">Connecting…</div>
+</header>
+
+<main>
+
+  <!-- ================= TODAY ================= -->
+  <section class="panel active" id="panel-today">
+    <div class="card hero">
+      <h2>Reach out today <span class="count" id="due-count"></span></h2>
+      <div id="due-list"></div>
+    </div>
+
+    <div class="card">
+      <h2>Today's agenda</h2>
+      <div id="agenda-list"></div>
+      <div class="add-row">
+        <input type="text" id="agenda-input" placeholder="Add an item…">
+        <button class="btn primary" onclick="addAgendaItem()">Add</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Momentum</h2>
+      <div class="weekly-item">
+        <div class="row"><span>Touchpoint streak</span><span class="num" id="wk-touch">0/50 days</span></div>
+        <div class="progress-track"><div class="progress-fill" id="wk-touch-fill"></div></div>
+      </div>
+      <div class="weekly-item">
+        <div class="row"><span>Exercise</span>
+          <span style="display:flex;align-items:center;gap:8px;">
+            <span class="num" id="wk-exercise">0/3</span>
+            <button class="btn small" onclick="bumpExercise()">+1</button>
+          </span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" id="wk-exercise-fill"></div></div>
+      </div>
+      <div class="weekly-item" style="margin-bottom:0;">
+        <div class="row"><span>Cases opened this month</span><span class="num" id="wk-cases">0/4</span></div>
+        <div class="progress-track"><div class="progress-fill" id="wk-cases-fill"></div></div>
+      </div>
+      <div style="text-align:right; margin-top:8px;">
+        <button class="btn ghost small" onclick="openTargetsModal()">Edit targets</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= CONTACTS ================= -->
+  <section class="panel" id="panel-contacts">
+    <div class="filter-row" id="contact-filters"></div>
+    <div id="contacts-list"></div>
+  </section>
+
+  <!-- ================= FUNNEL ================= -->
+  <section class="panel" id="panel-funnel">
+    <div class="card" style="margin-bottom:12px;">
+      <h2 id="funnel-month-label">This month's target list</h2>
+      <div class="add-row">
+        <select id="funnel-add-select"><option value="">Add someone from contacts…</option></select>
+        <button class="btn primary" onclick="addToFunnel()">Add</button>
+      </div>
+    </div>
+    <div id="funnel-list"></div>
+  </section>
+
+  <!-- ================= CASES ================= -->
+  <section class="panel" id="panel-cases">
+    <div style="text-align:right; margin-bottom:10px;">
+      <button class="btn primary" onclick="openCaseModal()">+ New case</button>
+    </div>
+    <div id="cases-list"></div>
+  </section>
+
+  <!-- ================= METRICS ================= -->
+  <section class="panel" id="panel-metrics">
+    <div class="metric-grid" id="metrics-grid"></div>
+  </section>
+
+</main>
+
+<button class="fab" onclick="openContactModal()" title="Add contact">+</button>
+
+<nav class="tabbar">
+  <button class="tab-btn active" data-tab="today" onclick="switchTab('today')"><span class="ic">☀️</span>Today</button>
+  <button class="tab-btn" data-tab="contacts" onclick="switchTab('contacts')"><span class="ic">👥</span>Contacts</button>
+  <button class="tab-btn" data-tab="funnel" onclick="switchTab('funnel')"><span class="ic">🎯</span>Funnel</button>
+  <button class="tab-btn" data-tab="cases" onclick="switchTab('cases')"><span class="ic">📁</span>Cases</button>
+  <button class="tab-btn" data-tab="metrics" onclick="switchTab('metrics')"><span class="ic">📊</span>Metrics</button>
+</nav>
+
+<!-- ============ MODALS ============ -->
+
+<div class="modal-bg" id="modal-contact">
+  <div class="modal">
+    <h3 id="contact-modal-title">Add contact</h3>
+    <input type="hidden" id="c-id">
+    <label>Name</label>
+    <input type="text" id="c-name" placeholder="Full name">
+    <div class="field-row">
+      <div>
+        <label>Type</label>
+        <select id="c-type"><option value="client">Client</option><option value="nonclient">Non-client</option></select>
+      </div>
+      <div>
+        <label>Grade</label>
+        <select id="c-grade"><option value="A">A</option><option value="B">B</option><option value="C">C</option><option value="D">D</option></select>
+      </div>
+    </div>
+    <label>Last contacted</label>
+    <input type="date" id="c-last">
+    <label>Tags (comma separated)</label>
+    <input type="text" id="c-tags" placeholder="e.g. golf, ex-colleague">
+    <label>Suitable for</label>
+    <div class="field-row">
+      <div><label style="margin-top:0;"><input type="checkbox" id="c-suit-biz"> Business talk</label></div>
+      <div><label style="margin-top:0;"><input type="checkbox" id="c-suit-ref"> Referral</label></div>
+      <div><label style="margin-top:0;"><input type="checkbox" id="c-suit-casual"> Casual only</label></div>
+    </div>
+    <label>Notes</label>
+    <textarea id="c-notes" rows="3"></textarea>
+    <label>Status</label>
+    <select id="c-status"><option value="active">Active</option><option value="inactive">Inactive</option></select>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal('modal-contact')">Cancel</button>
+      <button class="btn danger" id="c-delete-btn" onclick="deleteContact()" style="display:none;">Delete</button>
+      <button class="btn primary" onclick="saveContact()">Save</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-log">
+  <div class="modal">
+    <h3>Log touchpoint</h3>
+    <div id="log-contact-name" style="font-weight:600; margin-bottom:6px;"></div>
+    <label>Type</label>
+    <select id="log-type">
+      <option value="call">Call</option>
+      <option value="meeting">In-person meeting</option>
+      <option value="voice">Voice note</option>
+      <option value="video">Video call</option>
+      <option value="social">Meaningful social media interaction</option>
+    </select>
+    <label>Note (optional)</label>
+    <textarea id="log-note" rows="2"></textarea>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal('modal-log')">Cancel</button>
+      <button class="btn primary" onclick="saveTouchpoint()">Log it</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-targets">
+  <div class="modal">
+    <h3>Edit targets</h3>
+    <label>Touchpoint streak goal (days)</label>
+    <input type="number" id="t-touch">
+    <label>Weekly exercise target</label>
+    <input type="number" id="t-exercise">
+    <label>Monthly cases opened target</label>
+    <input type="number" id="t-cases">
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal('modal-targets')">Cancel</button>
+      <button class="btn primary" onclick="saveTargets()">Save</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-case">
+  <div class="modal">
+    <h3 id="case-modal-title">New case</h3>
+    <input type="hidden" id="k-id">
+    <label>Person</label>
+    <select id="k-contact"></select>
+    <label>Product / solution</label>
+    <input type="text" id="k-product">
+    <div class="field-row">
+      <div><label>Case opened</label><input type="date" id="k-opened"></div>
+      <div><label>Case closed</label><input type="date" id="k-closed"></div>
+    </div>
+    <div class="field-row">
+      <div><label>Payment mode</label>
+        <select id="k-mode"><option value="monthly">Monthly</option><option value="annual">Annual</option><option value="single">Single premium</option></select>
+      </div>
+      <div><label>Premium amount (SGD)</label><input type="number" id="k-premium"></div>
+    </div>
+    <div class="field-row">
+      <div><label>Expected FYC</label><input type="number" id="k-efyc"></div>
+      <div><label>Actual FYC</label><input type="number" id="k-afyc"></div>
+    </div>
+    <div id="k-helper" class="empty-note"></div>
+    <label>Status</label>
+    <select id="k-status"><option value="open">Open</option><option value="closed">Closed</option><option value="kiv">Not now / KIV</option><option value="lost">Lost</option></select>
+    <label>Notes</label>
+    <textarea id="k-notes" rows="2"></textarea>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal('modal-case')">Cancel</button>
+      <button class="btn danger" id="k-delete-btn" onclick="deleteCase()" style="display:none;">Delete</button>
+      <button class="btn primary" onclick="saveCase()">Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ======================================================================
+   FIREBASE CONFIG — paste your own project's config here.
+   See instructions at the bottom of the chat message for how to get this.
+   ====================================================================== */
+const firebaseConfig = {
+  apiKey: "AIzaSyCUH8mwTFhRbe9w4Ui2RLVs4SFK8zr7lcg",
+  authDomain: "serene-s-tracker.firebaseapp.com",
+  projectId: "serene-s-tracker",
+  storageBucket: "serene-s-tracker.firebasestorage.app",
+  messagingSenderId: "1089954434824",
+  appId: "1:1089954434824:web:6d272f6bdf06e2ccef66bd"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+/* ---------------- helpers ---------------- */
+const GRADE_DAYS = { A:7, B:14, C:21, D:28 };
+const GRADE_COLOR = { A:'var(--gA)', B:'var(--gB)', C:'var(--gC)', D:'var(--gD)' };
+function todayISO(){ return new Date().toISOString().slice(0,10); }
+function monthKey(d=new Date()){ return d.toISOString().slice(0,7); }
+function weekKey(d=new Date()){
+  const dt = new Date(d);
+  const day = (dt.getDay()+6)%7; // Monday=0
+  dt.setDate(dt.getDate()-day);
+  return dt.toISOString().slice(0,10); // Monday date = week key
+}
+function addDays(iso, n){ const d = new Date(iso); d.setDate(d.getDate()+n); return d.toISOString().slice(0,10); }
+function daysBetween(a,b){ return Math.round((new Date(b)-new Date(a))/86400000); }
+function fmtDate(iso){ if(!iso) return '—'; const d=new Date(iso); return d.toLocaleDateString('en-SG',{day:'numeric',month:'short'}); }
+function setStatus(msg, isErr){ const el=document.getElementById('sync-status'); el.textContent=msg; el.className = isErr?'err':''; }
+
+/* ---------------- local caches (live-synced from Firestore) ---------------- */
+let contacts = [];   // {id,name,type,grade,lastContacted,tags[],notes,status,suitBiz,suitRef,suitCasual}
+let touchpoints = []; // {id,contactId,date,type,note}
+let funnelEntries = []; // {id,contactId,monthKey,stage,notes}
+let cases = [];       // {id,contactId,product,opened,closed,mode,premium,efyc,afyc,status,notes}
+let agendaDoc = { items: [] };
+let weekDoc = { exerciseCurrent:0 };
+let monthDoc = { casesTarget:4 };
+let settingsDoc = { touchStreakTarget:50, exerciseTarget:3 };
+
+/* ---------------- boot ---------------- */
+document.getElementById('today-date').textContent = new Date().toLocaleDateString('en-SG',{weekday:'long', day:'numeric', month:'long'});
+
+function initListeners(){
+  db.collection('contacts').onSnapshot(snap=>{
+    contacts = snap.docs.map(d=>({id:d.id, ...d.data()}));
+    renderAll(); setStatus('Synced');
+  }, err=>setStatus('Sync error: '+err.message, true));
+
+  db.collection('touchpoints').onSnapshot(snap=>{
+    touchpoints = snap.docs.map(d=>({id:d.id, ...d.data()}));
+    renderToday(); renderMetrics();
+  });
+
+  db.collection('funnel').onSnapshot(snap=>{
+    funnelEntries = snap.docs.map(d=>({id:d.id, ...d.data()}));
+    renderFunnel(); renderMetrics();
+  });
+
+  db.collection('cases').onSnapshot(snap=>{
+    cases = snap.docs.map(d=>({id:d.id, ...d.data()}));
+    renderCases(); renderMetrics(); renderWeekly();
+  });
+
+  db.collection('meta').doc('agenda_'+todayISO()).onSnapshot(doc=>{
+    agendaDoc = doc.exists ? doc.data() : {items:[]};
+    renderAgenda();
+  });
+
+  db.collection('meta').doc('week_'+weekKey()).onSnapshot(doc=>{
+    if(doc.exists){ weekDoc = doc.data(); }
+    else { weekDoc = {exerciseCurrent:0}; db.collection('meta').doc('week_'+weekKey()).set(weekDoc); }
+    renderWeekly();
+  });
+
+  db.collection('meta').doc('month_'+monthKey()).onSnapshot(doc=>{
+    if(doc.exists){ monthDoc = doc.data(); }
+    else { monthDoc = {casesTarget:4}; db.collection('meta').doc('month_'+monthKey()).set(monthDoc); }
+    renderWeekly();
+  });
+
+  db.collection('meta').doc('settings').onSnapshot(doc=>{
+    if(doc.exists){ settingsDoc = doc.data(); }
+    else { settingsDoc = {touchStreakTarget:50, exerciseTarget:3}; db.collection('meta').doc('settings').set(settingsDoc); }
+    renderWeekly();
+  });
+}
+initListeners();
+
+function renderAll(){
+  renderToday(); renderContacts(); renderFunnel(); renderCases(); renderMetrics(); renderWeekly();
+}
+
+/* ================= TODAY ================= */
+function renderToday(){
+  const today = todayISO();
+  const due = contacts.filter(c=>c.status!=='inactive').map(c=>{
+    const next = c.lastContacted ? addDays(c.lastContacted, GRADE_DAYS[c.grade]||21) : today;
+    return {...c, next, overdue: daysBetween(next, today)};
+  }).filter(c=>c.overdue>=0).sort((a,b)=> b.overdue-a.overdue || a.grade.localeCompare(b.grade));
+
+  document.getElementById('due-count').textContent = due.length ? due.length : '';
+  const list = document.getElementById('due-list');
+  if(!due.length){ list.innerHTML = '<div class="hero-empty">Nothing due today — enjoy the breathing room.</div>'; return; }
+  list.innerHTML = due.map(c=>`
+    <div class="contact-row">
+      <div class="grade-chip" style="background:${GRADE_COLOR[c.grade]}">${c.grade}</div>
+      <div class="contact-info">
+        <div class="name">${escapeHtml(c.name)}</div>
+        <div class="meta">${c.type==='client'?'Client':'Non-client'} · last contact ${fmtDate(c.lastContacted)}</div>
+      </div>
+      ${c.overdue>0?`<span class="overdue-tag">${c.overdue}d overdue</span>`:''}
+      <button class="btn on-hero small" onclick="openLogModal('${c.id}')">Log</button>
+    </div>
+  `).join('');
+}
+
+function renderAgenda(){
+  const list = document.getElementById('agenda-list');
+  const items = agendaDoc.items || [];
+  if(!items.length){ list.innerHTML = '<div class="empty-note">No agenda items yet — add up to a few things you must move today.</div>'; return; }
+  list.innerHTML = items.map((it,i)=>`
+    <div class="agenda-item ${it.done?'done':''}">
+      <input type="checkbox" ${it.done?'checked':''} onchange="toggleAgendaItem(${i})">
+      <span>${escapeHtml(it.text)}</span>
+      <button class="btn ghost small" onclick="removeAgendaItem(${i})">✕</button>
+    </div>
+  `).join('');
+}
+function addAgendaItem(){
+  const input = document.getElementById('agenda-input');
+  const text = input.value.trim();
+  if(!text) return;
+  const items = [...(agendaDoc.items||[]), {text, done:false}];
+  db.collection('meta').doc('agenda_'+todayISO()).set({items});
+  input.value='';
+}
+function toggleAgendaItem(i){
+  const items = [...agendaDoc.items];
+  items[i].done = !items[i].done;
+  db.collection('meta').doc('agenda_'+todayISO()).set({items});
+}
+function removeAgendaItem(i){
+  const items = agendaDoc.items.filter((_,idx)=>idx!==i);
+  db.collection('meta').doc('agenda_'+todayISO()).set({items});
+}
+
+function calcTouchpointStreak(){
+  const days = new Set(touchpoints.map(t=>t.date));
+  let count = 0;
+  let cursor = new Date();
+  // today isn't "missed" until it's over, so don't break the streak while today is still unlogged
+  if(!days.has(todayISO())) cursor.setDate(cursor.getDate()-1);
+  while(true){
+    const iso = cursor.toISOString().slice(0,10);
+    if(days.has(iso)){ count++; cursor.setDate(cursor.getDate()-1); }
+    else break;
+  }
+  return count;
+}
+
+function renderWeekly(){
+  const streak = calcTouchpointStreak();
+  const streakTarget = settingsDoc.touchStreakTarget||50;
+  document.getElementById('wk-touch').textContent = `${streak}/${streakTarget} days`;
+  document.getElementById('wk-touch-fill').style.width = Math.min(100, streak/streakTarget*100)+'%';
+
+  const exCurrent = weekDoc.exerciseCurrent||0;
+  const exTarget = settingsDoc.exerciseTarget||3;
+  document.getElementById('wk-exercise').textContent = `${exCurrent}/${exTarget}`;
+  document.getElementById('wk-exercise-fill').style.width = Math.min(100, exCurrent/exTarget*100)+'%';
+
+  const mk = monthKey();
+  const casesOpened = cases.filter(c=> (c.opened||'').slice(0,7)===mk ).length;
+  const casesTarget = monthDoc.casesTarget||4;
+  document.getElementById('wk-cases').textContent = `${casesOpened}/${casesTarget}`;
+  document.getElementById('wk-cases-fill').style.width = Math.min(100, casesOpened/casesTarget*100)+'%';
+}
+function bumpExercise(){
+  const cur = (weekDoc.exerciseCurrent||0)+1;
+  db.collection('meta').doc('week_'+weekKey()).set({...weekDoc, exerciseCurrent:cur});
+}
+function openTargetsModal(){
+  document.getElementById('t-touch').value = settingsDoc.touchStreakTarget||50;
+  document.getElementById('t-exercise').value = settingsDoc.exerciseTarget||3;
+  document.getElementById('t-cases').value = monthDoc.casesTarget||4;
+  openModal('modal-targets');
+}
+function saveTargets(){
+  const touchStreakTarget = +document.getElementById('t-touch').value||50;
+  const exerciseTarget = +document.getElementById('t-exercise').value||3;
+  const casesTarget = +document.getElementById('t-cases').value||4;
+  db.collection('meta').doc('settings').set({...settingsDoc, touchStreakTarget, exerciseTarget});
+  db.collection('meta').doc('month_'+monthKey()).set({...monthDoc, casesTarget});
+  closeModal('modal-targets');
+}
+
+
+/* ================= CONTACTS ================= */
+let contactFilter = 'all';
+function renderContactFilters(){
+  const filters = [
+    {k:'all', label:'All'}, {k:'client', label:'Clients'}, {k:'nonclient', label:'Non-clients'},
+    {k:'A', label:'Grade A'}, {k:'B', label:'Grade B'}, {k:'C', label:'Grade C'}, {k:'D', label:'Grade D'}
+  ];
+  document.getElementById('contact-filters').innerHTML = filters.map(f=>
+    `<button class="filter-chip ${contactFilter===f.k?'active':''}" onclick="setContactFilter('${f.k}')">${f.label}</button>`
+  ).join('');
+}
+function setContactFilter(k){ contactFilter=k; renderContacts(); renderContactFilters(); }
+function renderContacts(){
+  renderContactFilters();
+  let list = [...contacts];
+  if(contactFilter==='client') list = list.filter(c=>c.type==='client');
+  else if(contactFilter==='nonclient') list = list.filter(c=>c.type==='nonclient');
+  else if(['A','B','C','D'].includes(contactFilter)) list = list.filter(c=>c.grade===contactFilter);
+  list.sort((a,b)=> (a.name||'').localeCompare(b.name||''));
+  const el = document.getElementById('contacts-list');
+  if(!list.length){ el.innerHTML = '<div class="empty-note">No contacts here yet. Tap + to add one.</div>'; return; }
+  el.innerHTML = list.map(c=>`
+    <div class="list-item" onclick="openContactModal('${c.id}')">
+      <div class="top">
+        <strong>${escapeHtml(c.name)}</strong>
+        <span class="grade-chip" style="background:${GRADE_COLOR[c.grade]}; width:22px; height:22px; font-size:11px;">${c.grade}</span>
+      </div>
+      <div class="sub">${c.type==='client'?'Client':'Non-client'} · last contact ${fmtDate(c.lastContacted)} ${c.status==='inactive'?' · inactive':''}</div>
+    </div>
+  `).join('');
+}
+function openContactModal(id){
+  document.getElementById('c-delete-btn').style.display = id ? 'block' : 'none';
+  if(id){
+    const c = contacts.find(x=>x.id===id);
+    document.getElementById('contact-modal-title').textContent = 'Edit contact';
+    document.getElementById('c-id').value = id;
+    document.getElementById('c-name').value = c.name||'';
+    document.getElementById('c-type').value = c.type||'client';
+    document.getElementById('c-grade').value = c.grade||'B';
+    document.getElementById('c-last').value = c.lastContacted||'';
+    document.getElementById('c-tags').value = (c.tags||[]).join(', ');
+    document.getElementById('c-suit-biz').checked = !!c.suitBiz;
+    document.getElementById('c-suit-ref').checked = !!c.suitRef;
+    document.getElementById('c-suit-casual').checked = !!c.suitCasual;
+    document.getElementById('c-notes').value = c.notes||'';
+    document.getElementById('c-status').value = c.status||'active';
+  } else {
+    document.getElementById('contact-modal-title').textContent = 'Add contact';
+    document.getElementById('c-id').value='';
+    ['c-name','c-tags','c-notes'].forEach(id=>document.getElementById(id).value='');
+    document.getElementById('c-type').value='client';
+    document.getElementById('c-grade').value='B';
+    document.getElementById('c-last').value='';
+    document.getElementById('c-suit-biz').checked=false;
+    document.getElementById('c-suit-ref').checked=false;
+    document.getElementById('c-suit-casual').checked=false;
+    document.getElementById('c-status').value='active';
+  }
+  openModal('modal-contact');
+}
+function saveContact(){
+  const id = document.getElementById('c-id').value;
+  const data = {
+    name: document.getElementById('c-name').value.trim(),
+    type: document.getElementById('c-type').value,
+    grade: document.getElementById('c-grade').value,
+    lastContacted: document.getElementById('c-last').value || null,
+    tags: document.getElementById('c-tags').value.split(',').map(t=>t.trim()).filter(Boolean),
+    suitBiz: document.getElementById('c-suit-biz').checked,
+    suitRef: document.getElementById('c-suit-ref').checked,
+    suitCasual: document.getElementById('c-suit-casual').checked,
+    notes: document.getElementById('c-notes').value,
+    status: document.getElementById('c-status').value
+  };
+  if(!data.name){ alert('Please enter a name.'); return; }
+  if(id){ db.collection('contacts').doc(id).update(data); }
+  else { db.collection('contacts').add(data); }
+  closeModal('modal-contact');
+}
+function deleteContact(){
+  const id = document.getElementById('c-id').value;
+  if(id && confirm('Delete this contact?')){ db.collection('contacts').doc(id).delete(); closeModal('modal-contact'); }
+}
+
+/* ---- quick touchpoint log ---- */
+let logTargetId = null;
+function openLogModal(contactId){
+  logTargetId = contactId;
+  const c = contacts.find(x=>x.id===contactId);
+  document.getElementById('log-contact-name').textContent = c ? c.name : '';
+  document.getElementById('log-note').value = '';
+  openModal('modal-log');
+}
+function saveTouchpoint(){
+  const type = document.getElementById('log-type').value;
+  const note = document.getElementById('log-note').value;
+  db.collection('touchpoints').add({ contactId: logTargetId, date: todayISO(), type, note });
+  db.collection('contacts').doc(logTargetId).update({ lastContacted: todayISO() });
+  closeModal('modal-log');
+}
+
+/* ================= FUNNEL ================= */
+function populateFunnelSelect(){
+  const sel = document.getElementById('funnel-add-select');
+  const inFunnel = new Set(funnelEntries.filter(f=>f.monthKey===monthKey()).map(f=>f.contactId));
+  const options = contacts.filter(c=>!inFunnel.has(c.id));
+  sel.innerHTML = '<option value="">Add someone from contacts…</option>' +
+    options.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+}
+function addToFunnel(){
+  const sel = document.getElementById('funnel-add-select');
+  const contactId = sel.value;
+  if(!contactId) return;
+  db.collection('funnel').add({ contactId, monthKey: monthKey(), stage:'to-approach', notes:'' });
+}
+const FUNNEL_STAGES = [
+  ['to-approach','To approach'],['contacted','Contacted'],['appt-set','Appointment set'],
+  ['appt-done','Appointment done'],['case-opened','Case opened'],['case-closed','Case closed'],
+  ['kiv','Not now / KIV'],['lost','Lost / no response']
+];
+function renderFunnel(){
+  document.getElementById('funnel-month-label').textContent = "This month's target list (" + new Date().toLocaleDateString('en-SG',{month:'long'}) + ")";
+  populateFunnelSelect();
+  const entries = funnelEntries.filter(f=>f.monthKey===monthKey());
+  const el = document.getElementById('funnel-list');
+  if(!entries.length){ el.innerHTML = "<div class=\"empty-note\">No one in this month's list yet.</div>"; return; }
+  el.innerHTML = entries.map(f=>{
+    const c = contacts.find(x=>x.id===f.contactId);
+    return `<div class="list-item">
+      <div class="top">
+        <strong>${c?escapeHtml(c.name):'(deleted contact)'}</strong>
+        <button class="btn ghost small" onclick="removeFunnel('${f.id}')">✕</button>
+      </div>
+      <select class="stage-pill" style="margin-top:8px;" onchange="setFunnelStage('${f.id}', this.value)">
+        ${FUNNEL_STAGES.map(([k,l])=>`<option value="${k}" ${f.stage===k?'selected':''}>${l}</option>`).join('')}
+      </select>
+    </div>`;
+  }).join('');
+}
+function setFunnelStage(id, stage){ db.collection('funnel').doc(id).update({stage}); }
+function removeFunnel(id){ if(confirm("Remove from this month's list?")) db.collection('funnel').doc(id).delete(); }
+
+/* ================= CASES ================= */
+function populateCaseContactSelect(){
+  const sel = document.getElementById('k-contact');
+  sel.innerHTML = contacts.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+}
+function openCaseModal(id){
+  populateCaseContactSelect();
+  document.getElementById('k-delete-btn').style.display = id ? 'block' : 'none';
+  if(id){
+    const k = cases.find(x=>x.id===id);
+    document.getElementById('case-modal-title').textContent = 'Edit case';
+    document.getElementById('k-id').value = id;
+    document.getElementById('k-contact').value = k.contactId;
+    document.getElementById('k-product').value = k.product||'';
+    document.getElementById('k-opened').value = k.opened||'';
+    document.getElementById('k-closed').value = k.closed||'';
+    document.getElementById('k-mode').value = k.mode||'monthly';
+    document.getElementById('k-premium').value = k.premium||'';
+    document.getElementById('k-efyc').value = k.efyc||'';
+    document.getElementById('k-afyc').value = k.afyc||'';
+    document.getElementById('k-status').value = k.status||'open';
+    document.getElementById('k-notes').value = k.notes||'';
+  } else {
+    document.getElementById('case-modal-title').textContent = 'New case';
+    document.getElementById('k-id').value='';
+    ['k-product','k-opened','k-closed','k-premium','k-efyc','k-afyc','k-notes'].forEach(id=>document.getElementById(id).value='');
+    document.getElementById('k-mode').value='monthly';
+    document.getElementById('k-status').value='open';
+    document.getElementById('k-opened').value = todayISO();
+  }
+  updateCaseHelper();
+  openModal('modal-case');
+}
+function updateCaseHelper(){
+  const mode = document.getElementById('k-mode').value;
+  const premium = +document.getElementById('k-premium').value || 0;
+  let msg = '';
+  if(mode==='monthly' && premium) msg = `Reference: annualised premium ≈ SGD ${(premium*12).toLocaleString()}. Enter FYC manually based on your comp scale.`;
+  else if(premium) msg = 'Enter expected/actual FYC manually based on your comp scale for this product.';
+  document.getElementById('k-helper').textContent = msg;
+}
+document.getElementById('k-mode').addEventListener('change', updateCaseHelper);
+document.getElementById('k-premium').addEventListener('input', updateCaseHelper);
+
+function saveCase(){
+  const id = document.getElementById('k-id').value;
+  const data = {
+    contactId: document.getElementById('k-contact').value,
+    product: document.getElementById('k-product').value,
+    opened: document.getElementById('k-opened').value || null,
+    closed: document.getElementById('k-closed').value || null,
+    mode: document.getElementById('k-mode').value,
+    premium: +document.getElementById('k-premium').value || 0,
+    efyc: +document.getElementById('k-efyc').value || 0,
+    afyc: +document.getElementById('k-afyc').value || 0,
+    status: document.getElementById('k-status').value,
+    notes: document.getElementById('k-notes').value
+  };
+  if(id){ db.collection('cases').doc(id).update(data); } else { db.collection('cases').add(data); }
+  closeModal('modal-case');
+}
+function deleteCase(){
+  const id = document.getElementById('k-id').value;
+  if(id && confirm('Delete this case?')){ db.collection('cases').doc(id).delete(); closeModal('modal-case'); }
+}
+function renderCases(){
+  const el = document.getElementById('cases-list');
+  if(!cases.length){ el.innerHTML = '<div class="empty-note">No cases yet.</div>'; return; }
+  const sorted = [...cases].sort((a,b)=> (b.opened||'').localeCompare(a.opened||''));
+  el.innerHTML = sorted.map(k=>{
+    const c = contacts.find(x=>x.id===k.contactId);
+    return `<div class="list-item" onclick="openCaseModal('${k.id}')">
+      <div class="top"><strong>${c?escapeHtml(c.name):'(unknown)'}</strong><span class="stage-pill">${k.status}</span></div>
+      <div class="sub">${escapeHtml(k.product||'')} · opened ${fmtDate(k.opened)} · Expected FYC ${k.efyc||0} · Actual FYC ${k.afyc||0}</div>
+    </div>`;
+  }).join('');
+}
+
+/* ================= METRICS ================= */
+function renderMetrics(){
+  const today = todayISO();
+  const wk = weekKey();
+  const mk = monthKey();
+  const contactedToday = new Set(touchpoints.filter(t=>t.date===today).map(t=>t.contactId)).size;
+  const touchWeek = touchpoints.filter(t=>t.date>=wk).length;
+  const apptsSet = funnelEntries.filter(f=>f.monthKey===mk && f.stage==='appt-set').length;
+  const apptsDone = funnelEntries.filter(f=>f.monthKey===mk && f.stage==='appt-done').length;
+  const casesOpened = cases.filter(c=>(c.opened||'').slice(0,7)===mk).length;
+  const casesClosed = cases.filter(c=>(c.closed||'').slice(0,7)===mk).length;
+  const expectedFYC = cases.filter(c=>(c.opened||'').slice(0,7)===mk).reduce((s,c)=>s+(c.efyc||0),0);
+  const closedFYC = cases.filter(c=>(c.closed||'').slice(0,7)===mk).reduce((s,c)=>s+(c.afyc||0),0);
+
+  const items = [
+    ['Contacted today', contactedToday],
+    ['Touchpoints this week', touchWeek],
+    ['Appointments set (mth)', apptsSet],
+    ['Appointments done (mth)', apptsDone],
+    ['Cases opened (mth)', casesOpened],
+    ['Cases closed (mth)', casesClosed],
+    ['Expected FYC (mth)', 'SGD '+expectedFYC.toLocaleString()],
+    ['Closed FYC (mth)', 'SGD '+closedFYC.toLocaleString()],
+  ];
+  document.getElementById('metrics-grid').innerHTML = items.map(([lbl,num])=>`
+    <div class="metric-box"><div class="num">${num}</div><div class="lbl">${lbl}</div></div>
+  `).join('');
+}
+
+/* ================= NAV / MODAL HELPERS ================= */
+function switchTab(tab){
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+  document.getElementById('panel-'+tab).classList.add('active');
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.toggle('active', b.dataset.tab===tab));
+}
+function openModal(id){ document.getElementById(id).classList.add('open'); }
+function closeModal(id){ document.getElementById(id).classList.remove('open'); }
+function escapeHtml(s){ return (s||'').replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+</script>
+</body>
+</html>
