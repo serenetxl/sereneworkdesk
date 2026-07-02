@@ -6,6 +6,7 @@
 <title>Work Desk</title>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
 <style>
   :root{
     --paper:#F7F5F1;
@@ -69,6 +70,13 @@
   .hero .contact-info .meta{color:var(--accent-soft);}
   .overdue-tag{font-size:11px; background:var(--amber-soft); color:var(--amber); padding:2px 7px; border-radius:20px; font-weight:600;}
   .hero .overdue-tag{background:rgba(255,255,255,0.2); color:#fff;}
+  .overdue-tag.urgent{background:#fff; color:#B0402F; animation:pulse 1.6s infinite;}
+  @keyframes pulse{0%{opacity:1;} 50%{opacity:.5;} 100%{opacity:1;}}
+  .urgent-banner{
+    background:#B0402F; color:#fff; border-radius:12px; padding:10px 14px; font-size:13px; font-weight:600;
+    margin-bottom:14px; display:flex; align-items:center; justify-content:space-between; gap:10px;
+  }
+  .urgent-banner button{background:rgba(255,255,255,0.2); border:none; color:#fff; border-radius:8px; padding:4px 8px; font-size:12px;}
 
   button{font-family:inherit; cursor:pointer;}
   .btn{
@@ -163,12 +171,14 @@
   <h1 id="greeting">Work Desk</h1>
   <div class="date" id="today-date"></div>
   <div id="sync-status">Connecting…</div>
+  <button class="btn ghost small" id="notif-btn" style="margin-top:6px; padding:4px 0;" onclick="requestNotifPermission()">🔔 Enable notifications</button>
 </header>
 
 <main>
 
   <!-- ================= TODAY ================= -->
   <section class="panel active" id="panel-today">
+    <div id="urgent-banner-container"></div>
     <div class="card hero">
       <h2>Reach out today <span class="count" id="due-count"></span></h2>
       <div id="due-list"></div>
@@ -191,18 +201,20 @@
       </div>
       <div class="weekly-item">
         <div class="row"><span>Exercise</span>
-          <span style="display:flex;align-items:center;gap:8px;">
+          <span style="display:flex;align-items:center;gap:6px;">
             <span class="num" id="wk-exercise">0/3</span>
-            <button class="btn small" onclick="bumpExercise()">+1</button>
+            <button class="btn small" onclick="bumpExercise(-1)">−1</button>
+            <button class="btn small" onclick="bumpExercise(1)">+1</button>
           </span>
         </div>
         <div class="progress-track"><div class="progress-fill" id="wk-exercise-fill"></div></div>
       </div>
       <div class="weekly-item" style="margin-bottom:0;">
-        <div class="row"><span>Cases opened this month</span><span class="num" id="wk-cases">0/4</span></div>
+        <div class="row"><span>Cases opened this week</span><span class="num" id="wk-cases">0/4</span></div>
         <div class="progress-track"><div class="progress-fill" id="wk-cases-fill"></div></div>
       </div>
-      <div style="text-align:right; margin-top:8px;">
+      <div style="text-align:right; margin-top:8px; display:flex; justify-content:flex-end; gap:14px;">
+        <button class="btn ghost small" onclick="openHistoryModal()">View history</button>
         <button class="btn ghost small" onclick="openTargetsModal()">Edit targets</button>
       </div>
     </div>
@@ -210,6 +222,9 @@
 
   <!-- ================= CONTACTS ================= -->
   <section class="panel" id="panel-contacts">
+    <div style="text-align:right; margin-bottom:10px;">
+      <button class="btn ghost small" onclick="openImportModal()">Bulk import</button>
+    </div>
     <div class="filter-row" id="contact-filters"></div>
     <div id="contacts-list"></div>
   </section>
@@ -271,8 +286,16 @@
     </div>
     <label>Last contacted</label>
     <input type="date" id="c-last">
-    <label>Tags (comma separated)</label>
-    <input type="text" id="c-tags" placeholder="e.g. golf, ex-colleague">
+    <div class="field-row">
+      <div>
+        <label>Tags (comma separated)</label>
+        <input type="text" id="c-tags" placeholder="e.g. golf, ex-colleague">
+      </div>
+      <div>
+        <label>IG handle</label>
+        <input type="text" id="c-ig" placeholder="username">
+      </div>
+    </div>
     <label>Suitable for</label>
     <div class="field-row">
       <div><label style="margin-top:0;"><input type="checkbox" id="c-suit-biz"> Business talk</label></div>
@@ -283,6 +306,10 @@
     <textarea id="c-notes" rows="3"></textarea>
     <label>Status</label>
     <select id="c-status"><option value="active">Active</option><option value="inactive">Inactive</option></select>
+    <div id="c-timeline-wrap" style="display:none;">
+      <label>Conversation history</label>
+      <div id="c-timeline"></div>
+    </div>
     <div class="modal-actions">
       <button class="btn" onclick="closeModal('modal-contact')">Cancel</button>
       <button class="btn danger" id="c-delete-btn" onclick="deleteContact()" style="display:none;">Delete</button>
@@ -302,6 +329,7 @@
       <option value="voice">Voice note</option>
       <option value="video">Video call</option>
       <option value="social">Meaningful social media interaction</option>
+      <option value="text">Text/DM — note only, doesn't count toward streak</option>
     </select>
     <label>Note (optional)</label>
     <textarea id="log-note" rows="2"></textarea>
@@ -327,6 +355,36 @@
     </div>
   </div>
 </div>
+
+<div class="modal-bg" id="modal-history">
+  <div class="modal">
+    <h3>History</h3>
+    <div id="history-content"><div class="empty-note">Loading…</div></div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal('modal-history')">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-import">
+  <div class="modal">
+    <h3>Bulk import contacts</h3>
+    <label>Upload a file</label>
+    <input type="file" id="import-file" accept=".json,.csv" onchange="handleImportFile(event)">
+    <div class="empty-note">Accepts a CSV with columns name, grade, lastContacted, igHandle, notes, tags — or an Instagram following.json export.</div>
+    <div class="empty-note">Or just paste plain names below, one per line (these get the default grade set below).</div>
+    <textarea id="import-text" rows="6" placeholder="jane_doe&#10;john.tan&#10;..."></textarea>
+    <label>Default grade (only used for plain pasted names, not CSV rows)</label>
+    <select id="import-grade"><option value="C">C — casual social media contact</option><option value="D">D</option><option value="B">B</option><option value="A">A</option></select>
+    <div class="empty-note" id="import-preview-count"></div>
+    <div id="import-preview-list" style="max-height:180px; overflow-y:auto;"></div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal('modal-import')">Cancel</button>
+      <button class="btn primary" onclick="confirmImport()">Import</button>
+    </div>
+  </div>
+</div>
+
 
 <div class="modal-bg" id="modal-case">
   <div class="modal">
@@ -403,8 +461,7 @@ let funnelEntries = []; // {id,contactId,monthKey,stage,notes}
 let cases = [];       // {id,contactId,product,opened,closed,mode,premium,efyc,afyc,status,notes}
 let agendaDoc = { items: [] };
 let weekDoc = { exerciseCurrent:0 };
-let monthDoc = { casesTarget:4 };
-let settingsDoc = { touchStreakTarget:50, exerciseTarget:3 };
+let settingsDoc = { touchStreakTarget:50, exerciseTarget:3, casesTarget:4, soundEnabled:true };
 
 /* ---------------- boot ---------------- */
 document.getElementById('today-date').textContent = new Date().toLocaleDateString('en-SG',{weekday:'long', day:'numeric', month:'long'});
@@ -441,15 +498,9 @@ function initListeners(){
     renderWeekly();
   });
 
-  db.collection('meta').doc('month_'+monthKey()).onSnapshot(doc=>{
-    if(doc.exists){ monthDoc = doc.data(); }
-    else { monthDoc = {casesTarget:4}; db.collection('meta').doc('month_'+monthKey()).set(monthDoc); }
-    renderWeekly();
-  });
-
   db.collection('meta').doc('settings').onSnapshot(doc=>{
     if(doc.exists){ settingsDoc = doc.data(); }
-    else { settingsDoc = {touchStreakTarget:50, exerciseTarget:3}; db.collection('meta').doc('settings').set(settingsDoc); }
+    else { settingsDoc = {touchStreakTarget:50, exerciseTarget:3, casesTarget:4, soundEnabled:true}; db.collection('meta').doc('settings').set(settingsDoc); }
     renderWeekly();
   });
 }
@@ -477,23 +528,90 @@ function renderToday(){
         <div class="name">${escapeHtml(c.name)}</div>
         <div class="meta">${c.type==='client'?'Client':'Non-client'} · last contact ${fmtDate(c.lastContacted)}</div>
       </div>
-      ${c.overdue>0?`<span class="overdue-tag">${c.overdue}d overdue</span>`:''}
+      ${c.overdue>0?`<span class="overdue-tag ${c.overdue>=3?'urgent':''}">${c.overdue}d overdue</span>`:''}
       <button class="btn on-hero small" onclick="openLogModal('${c.id}')">Log</button>
     </div>
   `).join('');
+  renderUrgentBanner(due.length);
+}
+
+function renderUrgentBanner(dueCount){
+  const el = document.getElementById('urgent-banner-container');
+  const hour = new Date().getHours();
+  const pending = (agendaDoc.items||[]).filter(i=>!i.done).length;
+  const badlyOverdue = dueCount; // any due contact at all is worth a nudge in the evening
+  if(hour>=18 && (pending>0 || badlyOverdue>0) && !bannerDismissed){
+    const parts = [];
+    if(pending>0) parts.push(`${pending} agenda item${pending>1?'s':''}`);
+    if(badlyOverdue>0) parts.push(`${badlyOverdue} contact${badlyOverdue>1?'s':''} to reach out to`);
+    const msg = `Still open today: ${parts.join(' · ')}`;
+    el.innerHTML = `<div class="urgent-banner">
+      <span>${msg}</span>
+      <span style="display:flex; gap:6px;">
+        <button onclick="playChime()">🔔</button>
+        <button onclick="dismissBanner()">✕</button>
+      </span>
+    </div>`;
+    if(!eveningNotifSent){ sendSystemNotification('Work Desk — end of day check', msg); eveningNotifSent = true; }
+  } else {
+    el.innerHTML = '';
+  }
+  // once-per-session morning nudge, separate from the evening one
+  if(!morningNotifSent && dueCount>0 && hour<18){
+    sendSystemNotification('Work Desk', `${dueCount} contact${dueCount>1?'s are':' is'} due for a touchpoint today.`);
+    morningNotifSent = true;
+  }
+}
+let bannerDismissed = false;
+let morningNotifSent = false;
+let eveningNotifSent = false;
+function dismissBanner(){ bannerDismissed = true; document.getElementById('urgent-banner-container').innerHTML=''; }
+function playChime(){
+  try{
+    const ctx = new (window.AudioContext||window.webkitAudioContext)();
+    const o = ctx.createOscillator(); const g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.type='sine'; o.frequency.value=880;
+    g.gain.setValueAtTime(0.15, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime+0.5);
+    o.start(); o.stop(ctx.currentTime+0.5);
+  }catch(e){}
+}
+
+/* ---- system notifications (works while the app tab/PWA is open; see chat for platform notes) ---- */
+function requestNotifPermission(){
+  if(!('Notification' in window)){ alert("This browser doesn't support notifications. On iPhone, add this app to your Home Screen first (Share → Add to Home Screen), then try again from there."); return; }
+  Notification.requestPermission().then(perm=>{
+    const btn = document.getElementById('notif-btn');
+    if(perm==='granted'){ btn.textContent = '🔔 Notifications on'; new Notification('Work Desk', {body:"You're all set — I'll nudge you here when things are due."}); }
+    else { btn.textContent = '🔔 Enable notifications'; }
+  });
+}
+function sendSystemNotification(title, body){
+  if('Notification' in window && Notification.permission==='granted'){
+    try{ new Notification(title, {body}); }catch(e){}
+  }
+  playChime();
+}
+if('Notification' in window && Notification.permission==='granted'){
+  document.addEventListener('DOMContentLoaded', ()=>{ document.getElementById('notif-btn').textContent='🔔 Notifications on'; });
 }
 
 function renderAgenda(){
   const list = document.getElementById('agenda-list');
   const items = agendaDoc.items || [];
-  if(!items.length){ list.innerHTML = '<div class="empty-note">No agenda items yet — add up to a few things you must move today.</div>'; return; }
-  list.innerHTML = items.map((it,i)=>`
-    <div class="agenda-item ${it.done?'done':''}">
-      <input type="checkbox" ${it.done?'checked':''} onchange="toggleAgendaItem(${i})">
-      <span>${escapeHtml(it.text)}</span>
-      <button class="btn ghost small" onclick="removeAgendaItem(${i})">✕</button>
-    </div>
-  `).join('');
+  if(!items.length){ list.innerHTML = '<div class="empty-note">No agenda items yet — add up to a few things you must move today.</div>'; }
+  else{
+    list.innerHTML = items.map((it,i)=>`
+      <div class="agenda-item ${it.done?'done':''}">
+        <input type="checkbox" ${it.done?'checked':''} onchange="toggleAgendaItem(${i})">
+        <span>${escapeHtml(it.text)}</span>
+        <button class="btn ghost small" onclick="removeAgendaItem(${i})">✕</button>
+      </div>
+    `).join('');
+  }
+  const dueNow = document.querySelectorAll('#due-list .contact-row').length;
+  renderUrgentBanner(dueNow);
 }
 function addAgendaItem(){
   const input = document.getElementById('agenda-input');
@@ -514,7 +632,7 @@ function removeAgendaItem(i){
 }
 
 function calcTouchpointStreak(){
-  const days = new Set(touchpoints.map(t=>t.date));
+  const days = new Set(touchpoints.filter(t=>t.type!=='text').map(t=>t.date));
   let count = 0;
   let cursor = new Date();
   // today isn't "missed" until it's over, so don't break the streak while today is still unlogged
@@ -538,34 +656,188 @@ function renderWeekly(){
   document.getElementById('wk-exercise').textContent = `${exCurrent}/${exTarget}`;
   document.getElementById('wk-exercise-fill').style.width = Math.min(100, exCurrent/exTarget*100)+'%';
 
-  const mk = monthKey();
-  const casesOpened = cases.filter(c=> (c.opened||'').slice(0,7)===mk ).length;
-  const casesTarget = monthDoc.casesTarget||4;
+  const wk = weekKey();
+  const wkEnd = addDays(wk, 6);
+  const casesOpened = cases.filter(c=> c.opened && c.opened>=wk && c.opened<=wkEnd).length;
+  const casesTarget = settingsDoc.casesTarget||4;
   document.getElementById('wk-cases').textContent = `${casesOpened}/${casesTarget}`;
   document.getElementById('wk-cases-fill').style.width = Math.min(100, casesOpened/casesTarget*100)+'%';
 }
-function bumpExercise(){
-  const cur = (weekDoc.exerciseCurrent||0)+1;
+function bumpExercise(delta){
+  const cur = Math.max(0, (weekDoc.exerciseCurrent||0)+delta);
   db.collection('meta').doc('week_'+weekKey()).set({...weekDoc, exerciseCurrent:cur});
 }
 function openTargetsModal(){
   document.getElementById('t-touch').value = settingsDoc.touchStreakTarget||50;
   document.getElementById('t-exercise').value = settingsDoc.exerciseTarget||3;
-  document.getElementById('t-cases').value = monthDoc.casesTarget||4;
+  document.getElementById('t-cases').value = settingsDoc.casesTarget||4;
   openModal('modal-targets');
 }
 function saveTargets(){
   const touchStreakTarget = +document.getElementById('t-touch').value||50;
   const exerciseTarget = +document.getElementById('t-exercise').value||3;
   const casesTarget = +document.getElementById('t-cases').value||4;
-  db.collection('meta').doc('settings').set({...settingsDoc, touchStreakTarget, exerciseTarget});
-  db.collection('meta').doc('month_'+monthKey()).set({...monthDoc, casesTarget});
+  db.collection('meta').doc('settings').set({...settingsDoc, touchStreakTarget, exerciseTarget, casesTarget});
   closeModal('modal-targets');
 }
+
+/* ---- history ---- */
+async function openHistoryModal(){
+  openModal('modal-history');
+  const el = document.getElementById('history-content');
+  el.innerHTML = '<div class="empty-note">Loading…</div>';
+  try{
+    const [agendaSnap, weekSnap] = await Promise.all([
+      db.collection('meta')
+        .where(firebase.firestore.FieldPath.documentId(), '>=', 'agenda_')
+        .where(firebase.firestore.FieldPath.documentId(), '<', 'agenda_\uf8ff').get(),
+      db.collection('meta')
+        .where(firebase.firestore.FieldPath.documentId(), '>=', 'week_')
+        .where(firebase.firestore.FieldPath.documentId(), '<', 'week_\uf8ff').get()
+    ]);
+
+    const agendaDays = agendaSnap.docs.map(d=>({date:d.id.replace('agenda_',''), items:d.data().items||[]}))
+      .filter(d=>d.date!==todayISO())
+      .sort((a,b)=> b.date.localeCompare(a.date)).slice(0,14);
+
+    const weeks = weekSnap.docs.map(d=>({start:d.id.replace('week_',''), exerciseCurrent:d.data().exerciseCurrent||0}))
+      .sort((a,b)=> b.start.localeCompare(a.start)).slice(0,10);
+
+    let html = '<h4 style="font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-soft); margin:14px 0 6px;">Past agendas</h4>';
+    if(!agendaDays.length){ html += '<div class="empty-note">Nothing logged yet before today.</div>'; }
+    else{
+      html += agendaDays.map(d=>{
+        const done = d.items.filter(i=>i.done).length;
+        return `<div class="list-item">
+          <div class="top"><strong>${fmtDate(d.date)}</strong><span class="sub">${done}/${d.items.length} done</span></div>
+          ${d.items.map(i=>`<div class="sub" style="margin-top:4px;">${i.done?'✅':'⬜️'} ${escapeHtml(i.text)}</div>`).join('')}
+        </div>`;
+      }).join('');
+    }
+
+    html += '<h4 style="font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-soft); margin:18px 0 6px;">Past weeks</h4>';
+    if(!weeks.length){ html += '<div class="empty-note">Nothing logged yet before this week.</div>'; }
+    else{
+      html += weeks.map(w=>{
+        const wEnd = addDays(w.start,6);
+        const casesOpenedThatWeek = cases.filter(c=>c.opened && c.opened>=w.start && c.opened<=wEnd).length;
+        const touchDaysThatWeek = new Set(touchpoints.filter(t=>t.date>=w.start && t.date<=wEnd && t.type!=='text').map(t=>t.date)).size;
+        return `<div class="list-item">
+          <div class="top"><strong>Week of ${fmtDate(w.start)}</strong></div>
+          <div class="sub" style="margin-top:4px;">Exercise: ${w.exerciseCurrent} · Cases opened: ${casesOpenedThatWeek} · Days with a touchpoint: ${touchDaysThatWeek}</div>
+        </div>`;
+      }).join('');
+    }
+    el.innerHTML = html;
+  }catch(err){
+    el.innerHTML = '<div class="empty-note">Could not load history: '+escapeHtml(err.message)+'</div>';
+  }
+}
+
 
 
 /* ================= CONTACTS ================= */
 let contactFilter = 'all';
+
+/* ---- bulk import ---- */
+let pendingImportRows = null; // rich rows parsed from CSV, takes priority over plain text if present
+
+function openImportModal(){
+  document.getElementById('import-file').value = '';
+  document.getElementById('import-text').value = '';
+  document.getElementById('import-preview-count').textContent = '';
+  document.getElementById('import-preview-list').innerHTML = '';
+  pendingImportRows = null;
+  openModal('modal-import');
+}
+function extractNamesFromInstagramJson(json){
+  let entries = [];
+  if(Array.isArray(json)) entries = json;
+  else if(json.relationships_following) entries = json.relationships_following;
+  else if(json.relationships_followers) entries = json.relationships_followers;
+  const names = [];
+  for(const e of entries){
+    if(e.string_list_data && e.string_list_data[0] && e.string_list_data[0].value){
+      names.push(e.string_list_data[0].value);
+    } else if(typeof e === 'string'){
+      names.push(e);
+    }
+  }
+  return names;
+}
+function showImportPreview(rows){
+  pendingImportRows = rows;
+  document.getElementById('import-preview-count').textContent = `${rows.length} row(s) ready to import.`;
+  document.getElementById('import-preview-list').innerHTML = rows.slice(0,25).map(r=>
+    `<div class="sub" style="padding:3px 0;">${escapeHtml(r.name)} — grade ${r.grade}${r.lastContacted?', last contact '+fmtDate(r.lastContacted):''}</div>`
+  ).join('') + (rows.length>25 ? `<div class="sub">…and ${rows.length-25} more</div>` : '');
+}
+function handleImportFile(evt){
+  const file = evt.target.files[0];
+  if(!file) return;
+  const isCsv = file.name.toLowerCase().endsWith('.csv');
+  const reader = new FileReader();
+  reader.onload = ()=>{
+    if(isCsv){
+      const parsed = Papa.parse(reader.result, {header:true, skipEmptyLines:true});
+      const rows = parsed.data.map(r=>({
+        name: (r.name||'').trim(),
+        grade: (r.grade||'D').trim().toUpperCase(),
+        lastContacted: (r.lastContacted||'').trim() || null,
+        igHandle: (r.igHandle||'').trim(),
+        notes: (r.notes||'').trim(),
+        tags: (r.tags||'imported').split(';').map(t=>t.trim()).filter(Boolean)
+      })).filter(r=>r.name && ['A','B','C','D'].includes(r.grade));
+      if(!rows.length){ alert("Couldn't find valid rows — make sure the CSV has name and grade columns."); return; }
+      showImportPreview(rows);
+    } else {
+      try{
+        const json = JSON.parse(reader.result);
+        const names = extractNamesFromInstagramJson(json);
+        if(!names.length){ alert("Couldn't find any names in that file — you can still paste names manually below."); return; }
+        const existing = document.getElementById('import-text').value.trim();
+        document.getElementById('import-text').value = (existing ? existing+'\n' : '') + names.join('\n');
+        document.getElementById('import-preview-count').textContent = `Found ${names.length} names in the file — using the default grade below.`;
+      }catch(e){
+        alert("Couldn't read that file. Make sure it's a .csv or the Instagram .json export.");
+      }
+    }
+  };
+  reader.readAsText(file);
+}
+async function confirmImport(){
+  const existingNames = new Set(contacts.map(c=>(c.name||'').toLowerCase()));
+  let rows;
+  if(pendingImportRows){
+    rows = pendingImportRows;
+  } else {
+    const grade = document.getElementById('import-grade').value;
+    const names = document.getElementById('import-text').value.split('\n').map(n=>n.trim()).filter(Boolean);
+    rows = [...new Set(names)].map(name=>({name, grade, lastContacted:null, igHandle:'', notes:'', tags:['imported']}));
+  }
+  const toAdd = rows.filter(r=>!existingNames.has(r.name.toLowerCase()));
+  if(!toAdd.length){ alert('Nothing new to import — all of those are already in your contacts.'); return; }
+  if(!confirm(`Import ${toAdd.length} new contact(s)?`)) return;
+  // Firestore batches cap at 500 writes, so chunk larger imports
+  for(let i=0; i<toAdd.length; i+=450){
+    const chunk = toAdd.slice(i, i+450);
+    const batch = db.batch();
+    chunk.forEach(r=>{
+      const ref = db.collection('contacts').doc();
+      batch.set(ref, {
+        name: r.name, type:'nonclient', grade: r.grade, lastContacted: r.lastContacted || null,
+        tags: r.tags && r.tags.length ? r.tags : ['imported'],
+        igHandle: r.igHandle || '', suitBiz:false, suitRef:false, suitCasual:true,
+        notes: r.notes || '', status:'active'
+      });
+    });
+    await batch.commit();
+  }
+  closeModal('modal-import');
+  alert(`Imported ${toAdd.length} contact(s).`);
+}
+
+
 function renderContactFilters(){
   const filters = [
     {k:'all', label:'All'}, {k:'client', label:'Clients'}, {k:'nonclient', label:'Non-clients'},
@@ -597,6 +869,7 @@ function renderContacts(){
 }
 function openContactModal(id){
   document.getElementById('c-delete-btn').style.display = id ? 'block' : 'none';
+  document.getElementById('c-timeline-wrap').style.display = id ? 'block' : 'none';
   if(id){
     const c = contacts.find(x=>x.id===id);
     document.getElementById('contact-modal-title').textContent = 'Edit contact';
@@ -606,15 +879,17 @@ function openContactModal(id){
     document.getElementById('c-grade').value = c.grade||'B';
     document.getElementById('c-last').value = c.lastContacted||'';
     document.getElementById('c-tags').value = (c.tags||[]).join(', ');
+    document.getElementById('c-ig').value = c.igHandle||'';
     document.getElementById('c-suit-biz').checked = !!c.suitBiz;
     document.getElementById('c-suit-ref').checked = !!c.suitRef;
     document.getElementById('c-suit-casual').checked = !!c.suitCasual;
     document.getElementById('c-notes').value = c.notes||'';
     document.getElementById('c-status').value = c.status||'active';
+    renderContactTimeline(id);
   } else {
     document.getElementById('contact-modal-title').textContent = 'Add contact';
     document.getElementById('c-id').value='';
-    ['c-name','c-tags','c-notes'].forEach(id=>document.getElementById(id).value='');
+    ['c-name','c-tags','c-notes','c-ig'].forEach(id=>document.getElementById(id).value='');
     document.getElementById('c-type').value='client';
     document.getElementById('c-grade').value='B';
     document.getElementById('c-last').value='';
@@ -625,6 +900,18 @@ function openContactModal(id){
   }
   openModal('modal-contact');
 }
+function renderContactTimeline(contactId){
+  const el = document.getElementById('c-timeline');
+  const entries = touchpoints.filter(t=>t.contactId===contactId).sort((a,b)=> b.date.localeCompare(a.date));
+  if(!entries.length){ el.innerHTML = '<div class="empty-note">Nothing logged with this person yet.</div>'; return; }
+  const typeLabel = {call:'Call',meeting:'Meeting',voice:'Voice note',video:'Video call',social:'Social media',text:'Text/DM'};
+  el.innerHTML = entries.map(e=>`
+    <div class="sub" style="padding:6px 0; border-bottom:1px solid var(--line);">
+      <strong style="color:var(--ink);">${fmtDate(e.date)}</strong> · ${typeLabel[e.type]||e.type}
+      ${e.note ? '<br>'+escapeHtml(e.note) : ''}
+    </div>
+  `).join('');
+}
 function saveContact(){
   const id = document.getElementById('c-id').value;
   const data = {
@@ -633,6 +920,7 @@ function saveContact(){
     grade: document.getElementById('c-grade').value,
     lastContacted: document.getElementById('c-last').value || null,
     tags: document.getElementById('c-tags').value.split(',').map(t=>t.trim()).filter(Boolean),
+    igHandle: document.getElementById('c-ig').value.trim(),
     suitBiz: document.getElementById('c-suit-biz').checked,
     suitRef: document.getElementById('c-suit-ref').checked,
     suitCasual: document.getElementById('c-suit-casual').checked,
@@ -649,6 +937,7 @@ function deleteContact(){
   if(id && confirm('Delete this contact?')){ db.collection('contacts').doc(id).delete(); closeModal('modal-contact'); }
 }
 
+
 /* ---- quick touchpoint log ---- */
 let logTargetId = null;
 function openLogModal(contactId){
@@ -662,7 +951,9 @@ function saveTouchpoint(){
   const type = document.getElementById('log-type').value;
   const note = document.getElementById('log-note').value;
   db.collection('touchpoints').add({ contactId: logTargetId, date: todayISO(), type, note });
-  db.collection('contacts').doc(logTargetId).update({ lastContacted: todayISO() });
+  if(type!=='text'){
+    db.collection('contacts').doc(logTargetId).update({ lastContacted: todayISO() });
+  }
   closeModal('modal-log');
 }
 
@@ -790,8 +1081,8 @@ function renderMetrics(){
   const today = todayISO();
   const wk = weekKey();
   const mk = monthKey();
-  const contactedToday = new Set(touchpoints.filter(t=>t.date===today).map(t=>t.contactId)).size;
-  const touchWeek = touchpoints.filter(t=>t.date>=wk).length;
+  const contactedToday = new Set(touchpoints.filter(t=>t.date===today && t.type!=='text').map(t=>t.contactId)).size;
+  const touchWeek = touchpoints.filter(t=>t.date>=wk && t.type!=='text').length;
   const apptsSet = funnelEntries.filter(f=>f.monthKey===mk && f.stage==='appt-set').length;
   const apptsDone = funnelEntries.filter(f=>f.monthKey===mk && f.stage==='appt-done').length;
   const casesOpened = cases.filter(c=>(c.opened||'').slice(0,7)===mk).length;
